@@ -299,34 +299,69 @@ actor SafetyRuleRepository {
     /// blocked or reset connection does not delay the remaining mirrors.
     private func fetchAppNames(cachedETag: String?,
                                cachedURL: String?) async -> AppNameFetchOutcome? {
-        return await withTaskGroup(of: AppNameFetchOutcome?.self) { group -> AppNameFetchOutcome? in
+        let cachedPrimary = cachedURL != nil && cachedURL == Self.appNameURLs.first?.absoluteString
+        return await withTaskGroup(of: (index: Int, outcome: AppNameFetchOutcome?).self) { group -> AppNameFetchOutcome? in
             var receivedNotModified = false
-            for url in Self.appNameURLs {
+            var primaryDone = false
+            var deferredData: AppNameFetchOutcome?
+            for (index, url) in Self.appNameURLs.enumerated() {
                 let etag = url.absoluteString == cachedURL ? cachedETag : nil
                 group.addTask {
+                    let outcome: AppNameFetchOutcome?
                     switch await self.fetch(url: url, etag: etag) {
                     case .data(let data, let etag, let responseURL):
-                        guard let names = AppNameConfigValidation.decode(data).names else { return nil }
-                        return .names(data: data,
-                                      names: names,
-                                      url: responseURL,
-                                      etag: etag)
+                        if let names = AppNameConfigValidation.decode(data).names {
+                            outcome = .names(data: data,
+                                             names: names,
+                                             url: responseURL,
+                                             etag: etag)
+                        } else {
+                            outcome = nil
+                        }
                     case .notModified:
-                        return .notModified
+                        outcome = .notModified
                     case .notFound, .failure:
-                        return nil
+                        outcome = nil
                     }
+                    return (index, outcome)
                 }
             }
-            for await outcome in group {
+            for await (index, outcome) in group {
+                if index == 0 {
+                    primaryDone = true
+                    if cachedPrimary {
+                        if let outcome {
+                            if case .notModified = outcome {
+                                group.cancelAll()
+                                return .notModified
+                            }
+                            group.cancelAll()
+                            return outcome
+                        }
+                        if let deferredData {
+                            group.cancelAll()
+                            return deferredData
+                        }
+                        continue
+                    }
+                }
                 guard let outcome else { continue }
                 if case .notModified = outcome {
                     receivedNotModified = true
                     continue
                 }
+                if cachedPrimary && index != 0 {
+                    if deferredData == nil { deferredData = outcome }
+                    if primaryDone {
+                        group.cancelAll()
+                        return deferredData
+                    }
+                    continue
+                }
                 group.cancelAll()
                 return outcome
             }
+            if let deferredData { return deferredData }
             return receivedNotModified ? .notModified : nil
         }
     }
@@ -391,34 +426,69 @@ actor SafetyRuleRepository {
 
     private func fetchRecommendedApps(cachedETag: String?,
                                       cachedURL: String?) async -> RecommendedAppsFetchOutcome? {
-        return await withTaskGroup(of: RecommendedAppsFetchOutcome?.self) { group -> RecommendedAppsFetchOutcome? in
+        let cachedPrimary = cachedURL != nil && cachedURL == Self.recommendedAppsURLs.first?.absoluteString
+        return await withTaskGroup(of: (index: Int, outcome: RecommendedAppsFetchOutcome?).self) { group -> RecommendedAppsFetchOutcome? in
             var receivedNotModified = false
-            for url in Self.recommendedAppsURLs {
+            var primaryDone = false
+            var deferredData: RecommendedAppsFetchOutcome?
+            for (index, url) in Self.recommendedAppsURLs.enumerated() {
                 let etag = url.absoluteString == cachedURL ? cachedETag : nil
                 group.addTask {
+                    let outcome: RecommendedAppsFetchOutcome?
                     switch await self.fetch(url: url, etag: etag) {
                     case .data(let data, let etag, let responseURL):
-                        guard let apps = RecommendedAppsConfigValidation.decode(data).apps else { return nil }
-                        return .apps(data: data,
-                                     apps: apps,
-                                     url: responseURL,
-                                     etag: etag)
+                        if let apps = RecommendedAppsConfigValidation.decode(data).apps {
+                            outcome = .apps(data: data,
+                                            apps: apps,
+                                            url: responseURL,
+                                            etag: etag)
+                        } else {
+                            outcome = nil
+                        }
                     case .notModified:
-                        return .notModified
+                        outcome = .notModified
                     case .notFound, .failure:
-                        return nil
+                        outcome = nil
                     }
+                    return (index, outcome)
                 }
             }
-            for await outcome in group {
+            for await (index, outcome) in group {
+                if index == 0 {
+                    primaryDone = true
+                    if cachedPrimary {
+                        if let outcome {
+                            if case .notModified = outcome {
+                                group.cancelAll()
+                                return .notModified
+                            }
+                            group.cancelAll()
+                            return outcome
+                        }
+                        if let deferredData {
+                            group.cancelAll()
+                            return deferredData
+                        }
+                        continue
+                    }
+                }
                 guard let outcome else { continue }
                 if case .notModified = outcome {
                     receivedNotModified = true
                     continue
                 }
+                if cachedPrimary && index != 0 {
+                    if deferredData == nil { deferredData = outcome }
+                    if primaryDone {
+                        group.cancelAll()
+                        return deferredData
+                    }
+                    continue
+                }
                 group.cancelAll()
                 return outcome
             }
+            if let deferredData { return deferredData }
             return receivedNotModified ? .notModified : nil
         }
     }

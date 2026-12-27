@@ -1828,3 +1828,31 @@ func TestStatusJSONReportsDeviceInstallStateForStaleAndUnrecordedDevices(t *test
 		t.Fatalf("unrecorded detection mismatch: %+v", unrecorded)
 	}
 }
+
+func TestStatusBundleIDOverrideAppliesWhenRecordExists(t *testing.T) {
+	runner := newFakeRunner()
+	a, out, _ := newTestInstaller(t, runner)
+	a.goos = "darwin"
+	devicectlKey := argsKey("devicectl", "--quiet", "device", "info", "apps",
+		"--device", testUDID, "--json-output", "-")
+	runner.outputs[devicectlKey] = `{"result":{"apps":[{"bundleIdentifier":"com.example.new"}]}}`
+	if err := a.saveState(installState{
+		Platform:    "darwin",
+		UDID:        testUDID,
+		BundleID:    "com.example.old",
+		InstalledAt: fixedNow.Add(-24 * time.Hour),
+		ExpiresAt:   fixedNow.Add(6 * 24 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := a.Execute([]string{"status", "--json", "--udid", testUDID, "--bundle-id", "com.example.new"}); code != 0 || err != nil {
+		t.Fatalf("status --bundle-id = %d, %v", code, err)
+	}
+	var report statusReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("status decode: %v\n%s", err, out.String())
+	}
+	if !report.Recorded || report.InstallState != installStateInstalled || report.DetectionMethod != detectionMethodDevicectl {
+		t.Fatalf("bundle override was ignored: %+v", report)
+	}
+}

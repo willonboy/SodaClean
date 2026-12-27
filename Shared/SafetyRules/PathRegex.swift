@@ -43,9 +43,29 @@ struct PathRegex {
         return ends.contains(input.count)
     }
 
+    /// Returns true when some string starting with `prefix` matches the pattern
+    /// while extending at least one character beyond the prefix.
+    func canMatchPrefix(_ prefix: String) -> Bool {
+        guard prefix.count <= 1024 else { return false }
+        let input = Array(prefix)
+        var memo: [PrefixMemoKey: Set<MatchPosition>] = [:]
+        let ends = matchPrefix(root, input: input, position: .index(0), memo: &memo)
+        return ends.contains(.beyond)
+    }
+
     private struct MemoKey: Hashable {
         let node: Int
         let index: Int
+    }
+
+    private enum MatchPosition: Hashable {
+        case index(Int)
+        case beyond
+    }
+
+    private struct PrefixMemoKey: Hashable {
+        let node: Int
+        let position: MatchPosition
     }
 
     private final class Node {
@@ -149,6 +169,90 @@ struct PathRegex {
         return result
     }
 
+    private func matchPrefix(_ node: Node,
+                             input: [Character],
+                             position: MatchPosition,
+                             memo: inout [PrefixMemoKey: Set<MatchPosition>]) -> Set<MatchPosition> {
+        let key = PrefixMemoKey(node: node.id, position: position)
+        if let cached = memo[key] { return cached }
+
+        let result: Set<MatchPosition>
+        switch node.kind {
+        case .empty:
+            result = [position]
+
+        case .literal(let character):
+            switch position {
+            case .beyond:
+                result = [.beyond]
+            case .index(let index):
+                if index < input.count {
+                    result = input[index] == character ? [.index(index + 1)] : []
+                } else {
+                    result = [.beyond]
+                }
+            }
+
+        case .any:
+            switch position {
+            case .beyond:
+                result = [.beyond]
+            case .index(let index):
+                if index < input.count {
+                    result = input[index] != "/" ? [.index(index + 1)] : []
+                } else {
+                    result = [.beyond]
+                }
+            }
+
+        case .characterClass(let characterClass):
+            switch position {
+            case .beyond:
+                result = [.beyond]
+            case .index(let index):
+                if index < input.count {
+                    result = characterClass.matches(input[index]) ? [.index(index + 1)] : []
+                } else {
+                    // Every parsed class contains at least one matchable character.
+                    result = [.beyond]
+                }
+            }
+
+        case .concat(let nodes):
+            var positions: Set<MatchPosition> = [position]
+            for child in nodes {
+                var next: Set<MatchPosition> = []
+                for current in positions {
+                    next.formUnion(matchPrefix(child, input: input, position: current, memo: &memo))
+                }
+                positions = next
+                if positions.isEmpty { break }
+            }
+            result = positions
+
+        case .alternate(let nodes):
+            var positions: Set<MatchPosition> = []
+            for child in nodes {
+                positions.formUnion(matchPrefix(child, input: input, position: position, memo: &memo))
+            }
+            result = positions
+
+        case .star(let child):
+            var positions: Set<MatchPosition> = [position]
+            var queue: [MatchPosition] = [position]
+            while let current = queue.popLast() {
+                let next = matchPrefix(child, input: input, position: current, memo: &memo)
+                for candidate in next where positions.insert(candidate).inserted {
+                    queue.append(candidate)
+                }
+            }
+            result = positions
+        }
+
+        memo[key] = result
+        return result
+    }
+
     // MARK: - Parser
 
     private struct Parser {
@@ -171,13 +275,34 @@ struct PathRegex {
         }
 
         private mutating func parseAlternation() throws -> Node {
+            let basePrefix = literalPrefix
+            let basePrefixOpen = literalPrefixOpen
             var nodes = [try parseConcatenation()]
+            var prefixes = [literalPrefix]
             while peek() == "|" {
                 index += 1
+                literalPrefix = basePrefix
+                literalPrefixOpen = basePrefixOpen
                 nodes.append(try parseConcatenation())
+                prefixes.append(literalPrefix)
             }
             if nodes.count == 1 { return nodes[0] }
+            literalPrefix = commonLiteralPrefix(prefixes)
+            literalPrefixOpen = false
             return makeNode(.alternate(nodes))
+        }
+
+        private func commonLiteralPrefix(_ values: [String]) -> String {
+            guard !values.isEmpty else { return "" }
+            let characters = values.map(Array.init)
+            let limit = characters.map(\.count).min() ?? 0
+            var result = ""
+            for index in 0..<limit {
+                let character = characters[0][index]
+                guard characters.allSatisfy({ $0[index] == character }) else { break }
+                result.append(character)
+            }
+            return result
         }
 
         private mutating func parseConcatenation() throws -> Node {

@@ -208,14 +208,47 @@ struct SafetyRuleMatcher {
         case .prefix:
             return rulePath.hasPrefix(path + "/")
         case .glob:
-            let fixed = fixedPrefix(of: rulePath)
-            if fixed.isEmpty { return true }
-            return fixed == path || fixed.hasPrefix(path + "/")
+            return globMatchesDescendant(pattern: rulePath, of: path)
         case .regex:
+            guard let regex = regexes[rule.id] else { return false }
             let fixed = literalPrefix(for: rule)
             if fixed.isEmpty { return true }
-            return fixed == path || fixed.hasPrefix(path + "/")
+            if fixed == path || path.hasPrefix(fixed + "/") {
+                return regex.canMatchPrefix(path + "/")
+            }
+            return fixed.hasPrefix(path + "/")
         }
+    }
+
+    private func globMatchesDescendant(pattern: String, of path: String) -> Bool {
+        let patternParts = pattern.split(separator: "/").map(String.init)
+        let pathParts = path.split(separator: "/").map(String.init)
+        func closure(_ states: Set<Int>) -> Set<Int> {
+            var result = states
+            var queue = Array(states)
+            while let index = queue.popLast() {
+                guard index < patternParts.count, patternParts[index] == "**" else { continue }
+                if result.insert(index + 1).inserted {
+                    queue.append(index + 1)
+                }
+            }
+            return result
+        }
+
+        var states = closure([0])
+        for segment in pathParts {
+            var next = Set<Int>()
+            for index in states where index < patternParts.count {
+                if patternParts[index] == "**" {
+                    next.insert(index)
+                } else if componentMatches(patternParts[index], segment) {
+                    next.insert(index + 1)
+                }
+            }
+            states = closure(next)
+            if states.isEmpty { return false }
+        }
+        return states.contains { $0 < patternParts.count }
     }
 
     private func fixedPrefix(of pattern: String) -> String {

@@ -1529,7 +1529,7 @@ func (a *installer) cmdStatus(args []string) error {
 	detectTeam := ""
 	if recorded {
 		detectUDID = strings.TrimSpace(st.UDID)
-		if strings.TrimSpace(st.BundleID) != "" {
+		if detectBundle == "" && strings.TrimSpace(st.BundleID) != "" {
 			detectBundle = st.BundleID
 		}
 		detectTeam = st.TeamID

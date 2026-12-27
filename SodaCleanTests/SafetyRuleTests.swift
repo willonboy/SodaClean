@@ -93,6 +93,13 @@ final class SafetyRuleTests: XCTestCase {
         XCTAssertFalse(regex.matches("b"))
     }
 
+    func testPathRegexLiteralPrefixUsesCommonPrefixForAlternation() throws {
+        let mixed = try PathRegex(pattern: "Library/Other/a\\.txt|Library/Caches/secret\\.txt")
+        XCTAssertEqual(mixed.literalPrefix, "Library/")
+        let sameDirectory = try PathRegex(pattern: "Library/Caches/a\\.txt|Library/Caches/b\\.txt")
+        XCTAssertEqual(sameDirectory.literalPrefix, "Library/Caches/")
+    }
+
     func testMatcherDenyWinsOverAllow() {
         let matcher = SafetyRuleMatcher(rules: [
             rule("allow", "Library/Caches", .prefix, .allow),
@@ -114,6 +121,58 @@ final class SafetyRuleTests: XCTestCase {
                                         genericAllowed: true)
         XCTAssertEqual(result.decision, .review)
         XCTAssertTrue(result.containsDeniedDescendant)
+    }
+
+    func testMatcherDetectsDeniedDescendantsForGlobAndRegex() {
+        let globMatcher = SafetyRuleMatcher(rules: [
+            rule("allow", "Library/Caches", .prefix, .allow),
+            rule("deny", "Library/*/secret.log", .glob, .deny, confidence: 1)
+        ])
+        let globResult = globMatcher.assessment(relativePath: "Library/Caches",
+                                                protectedFiles: 0,
+                                                genericAllowed: false)
+        XCTAssertEqual(globResult.decision, .review)
+        XCTAssertTrue(globResult.containsDeniedDescendant)
+
+        let nestedGlobMatcher = SafetyRuleMatcher(rules: [
+            rule("allow", "Library/Caches/sub", .prefix, .allow),
+            rule("deny", "Library/Caches/*/secret.log", .glob, .deny, confidence: 1)
+        ])
+        let nestedGlobResult = nestedGlobMatcher.assessment(relativePath: "Library/Caches/sub",
+                                                            protectedFiles: 0,
+                                                            genericAllowed: false)
+        XCTAssertEqual(nestedGlobResult.decision, .review)
+        XCTAssertTrue(nestedGlobResult.containsDeniedDescendant)
+
+        let unrelatedGlobMatcher = SafetyRuleMatcher(rules: [
+            rule("allow", "Library/Caches", .prefix, .allow),
+            rule("deny", "Library/*.log", .glob, .deny, confidence: 1)
+        ])
+        let unrelatedGlobResult = unrelatedGlobMatcher.assessment(relativePath: "Library/Caches",
+                                                                  protectedFiles: 0,
+                                                                  genericAllowed: false)
+        XCTAssertEqual(unrelatedGlobResult.decision, .allow)
+        XCTAssertFalse(unrelatedGlobResult.containsDeniedDescendant)
+
+        let regexMatcher = SafetyRuleMatcher(rules: [
+            rule("allow", "Library/Caches", .prefix, .allow),
+            rule("deny", "Library/(Caches|tmp)/secret\\.log", .regex, .deny, confidence: 1)
+        ])
+        let regexResult = regexMatcher.assessment(relativePath: "Library/Caches",
+                                                  protectedFiles: 0,
+                                                  genericAllowed: false)
+        XCTAssertEqual(regexResult.decision, .review)
+        XCTAssertTrue(regexResult.containsDeniedDescendant)
+
+        let unrelatedRegexMatcher = SafetyRuleMatcher(rules: [
+            rule("allow", "Library/Preferences", .prefix, .allow),
+            rule("deny", "Library/(Caches|tmp)/secret\\.log", .regex, .deny, confidence: 1)
+        ])
+        let unrelatedRegexResult = unrelatedRegexMatcher.assessment(relativePath: "Library/Preferences",
+                                                                    protectedFiles: 0,
+                                                                    genericAllowed: false)
+        XCTAssertEqual(unrelatedRegexResult.decision, .allow)
+        XCTAssertFalse(unrelatedRegexResult.containsDeniedDescendant)
     }
 
     func testMatcherExpiredAllowFallsBackToGenericOrReview() {
@@ -337,6 +396,44 @@ final class SafetyRuleTests: XCTestCase {
             "Library/Caches/group.tmp",
             "Library/Caches/root.tmp",
         ])
+    }
+
+    func testTargetResolverFindsGlobAndRegexFileMatches() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-rules-files-\(UUID().uuidString)", isDirectory: true)
+        let caches = root.appendingPathComponent("Library/Caches", isDirectory: true)
+        let sub = caches.appendingPathComponent("sub", isDirectory: true)
+        let other = root.appendingPathComponent("Library/Other", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("video".utf8).write(to: sub.appendingPathComponent("video.mp4"))
+        try Data("data".utf8).write(to: caches.appendingPathComponent("data_1.bin"))
+        try Data("log".utf8).write(to: caches.appendingPathComponent("file1.log"))
+        try Data("other".utf8).write(to: other.appendingPathComponent("a.txt"))
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let cases: [(SafetyRule, Set<String>)] = [
+            (rule("glob", "Library/Caches/*/video.mp4", .glob, .allow),
+             ["Library/Caches/sub/video.mp4"]),
+            (rule("glob-middle", "Library/Caches/sub/*.mp4", .glob, .allow),
+             ["Library/Caches/sub/video.mp4"]),
+            (rule("regex-star", "Library/Caches/data_.*\\.bin", .regex, .allow),
+             ["Library/Caches/data_1.bin"]),
+            (rule("regex-plus", "Library/Caches/sub/[a-z]+\\.mp4", .regex, .allow),
+             ["Library/Caches/sub/video.mp4"]),
+            (rule("regex-question", "Library/Caches/file.?\\.log", .regex, .allow),
+             ["Library/Caches/file1.log"]),
+            (rule("regex-alternation", "Library/Other/a\\.txt|Library/Caches/sub/video\\.mp4", .regex, .allow),
+             ["Library/Caches/sub/video.mp4", "Library/Other/a.txt"])
+        ]
+        for (r, expected) in cases {
+            let matches = SafetyRuleTargetResolver.resolve(
+                root: root.path,
+                directories: [],
+                loaded: loaded([r])
+            )
+            XCTAssertEqual(Set(matches.map(\.relativePath)), expected, r.id)
+        }
     }
 
     func testRuleSourceDefaultTemplateIsValidAndResolvable() {
@@ -623,6 +720,8 @@ final class SafetyRuleTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         let oldPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.old","name":"Old","store_url":"https://apps.apple.com/app/id1"}]}"#.data(using: .utf8)!
         let newPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-27","apps":[{"id":"demo.new","name":"New","store_url":"https://apps.apple.com/app/id2"}]}"#.data(using: .utf8)!
+        let primaryRequestLock = NSLock()
+        var primaryRequestCount = 0
 
         AppNameMockURLProtocol.handler = { request in
             let url = try XCTUnwrap(request.url)
@@ -630,8 +729,12 @@ final class SafetyRuleTests: XCTestCase {
             let isCachedMirror = url.host == "gcore.jsdelivr.net"
 
             if isPrimary {
-                if request.value(forHTTPHeaderField: "If-None-Match") != nil {
-                    throw URLError(.badServerResponse)
+                primaryRequestLock.lock()
+                primaryRequestCount += 1
+                let requestNumber = primaryRequestCount
+                primaryRequestLock.unlock()
+                if requestNumber == 1 {
+                    throw URLError(.cannotConnectToHost)
                 }
                 if request.httpMethod == "GET" {
                     Thread.sleep(forTimeInterval: 0.1)
@@ -706,6 +809,102 @@ final class SafetyRuleTests: XCTestCase {
 
         let refreshed = await repository.loadAppNames(forceRefresh: true)
         XCTAssertEqual(refreshed["com.example.new"], "新名称")
+    }
+
+    func testAppNamesPrimary304KeepsCachedConfigOverStaleMirror() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-appnames-primary-304-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let freshPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-27","names":{"com.example.app":"Fresh"}}"#.data(using: .utf8)!
+        let stalePayload = #"{"schemaVersion":1,"updatedAt":"2026-12-20","names":{"com.example.app":"Stale"}}"#.data(using: .utf8)!
+        let stateLock = NSLock()
+        var allowStaleMirror = false
+        var conditionalPrimaryRequests = 0
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            if url.host == "raw.githubusercontent.com" {
+                if request.value(forHTTPHeaderField: "If-None-Match") == "\"primary-v1\"" {
+                    stateLock.lock()
+                    conditionalPrimaryRequests += 1
+                    stateLock.unlock()
+                    return (HTTPURLResponse(url: url, statusCode: 304, httpVersion: nil, headerFields: ["ETag": "\"primary-v1\""])!, Data())
+                }
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"primary-v1\""])!, freshPayload)
+            }
+            if url.host == "gcore.jsdelivr.net" {
+                stateLock.lock()
+                let staleEnabled = allowStaleMirror
+                stateLock.unlock()
+                if staleEnabled {
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"stale-mirror\""])!, stalePayload)
+                }
+            }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let initial = await repository.loadAppNames()
+        XCTAssertEqual(initial["com.example.app"], "Fresh")
+
+        stateLock.lock()
+        allowStaleMirror = true
+        stateLock.unlock()
+        let refreshed = await repository.loadAppNames(forceRefresh: true)
+        XCTAssertEqual(refreshed["com.example.app"], "Fresh")
+        XCTAssertEqual(conditionalPrimaryRequests, 1)
+    }
+
+    func testRecommendedAppsPrimary304KeepsCachedConfigOverStaleMirror() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-recommended-primary-304-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let freshPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-27","apps":[{"id":"fresh","name":"Fresh","store_url":"https://apps.apple.com/app/id1"}]}"#.data(using: .utf8)!
+        let stalePayload = #"{"schemaVersion":1,"updatedAt":"2026-12-20","apps":[{"id":"stale","name":"Stale","store_url":"https://apps.apple.com/app/id1"}]}"#.data(using: .utf8)!
+        let stateLock = NSLock()
+        var allowStaleMirror = false
+        var conditionalPrimaryRequests = 0
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            if url.host == "raw.githubusercontent.com" {
+                if request.value(forHTTPHeaderField: "If-None-Match") == "\"primary-v1\"" {
+                    stateLock.lock()
+                    conditionalPrimaryRequests += 1
+                    stateLock.unlock()
+                    return (HTTPURLResponse(url: url, statusCode: 304, httpVersion: nil, headerFields: ["ETag": "\"primary-v1\""])!, Data())
+                }
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"primary-v1\""])!, freshPayload)
+            }
+            if url.host == "gcore.jsdelivr.net" {
+                stateLock.lock()
+                let staleEnabled = allowStaleMirror
+                stateLock.unlock()
+                if staleEnabled {
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"stale-mirror\""])!, stalePayload)
+                }
+            }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let initial = await repository.loadRecommendedApps()
+        XCTAssertEqual(initial.map(\.id), ["fresh"])
+
+        stateLock.lock()
+        allowStaleMirror = true
+        stateLock.unlock()
+        let refreshed = await repository.loadRecommendedApps(forceRefresh: true)
+        XCTAssertEqual(refreshed.map(\.id), ["fresh"])
+        XCTAssertEqual(conditionalPrimaryRequests, 1)
     }
 
     func testRepositoryUsesMirrorWhenPrimaryAppNameSourceIsBlocked() async throws {

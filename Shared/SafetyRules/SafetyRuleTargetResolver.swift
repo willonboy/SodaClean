@@ -43,8 +43,8 @@ enum SafetyRuleTargetResolver {
             if results.count >= maxItems || visited >= maxVisited { break }
             for rule in loaded.rules {
                 if results.count >= maxItems || visited >= maxVisited { break }
-                let pathHasWildcard = rule.path.contains("*")
-                if !pathHasWildcard {
+                if rule.match == .exact || rule.match == .prefix ||
+                    (rule.match == .glob && !rule.path.contains("*")) {
                     let relative = normalizeRelative(rule.path)
                     guard !relative.isEmpty else { continue }
                     let full = rootPath + "/" + relative
@@ -59,14 +59,11 @@ enum SafetyRuleTargetResolver {
                     continue
                 }
 
-                guard isFilePattern(rule) else { continue }
-                let fixed = fixedPrefix(for: rule)
-                let trimmed = fixed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                guard trimmed.split(separator: "/").count >= 2 else { continue }
-                let startFull = rootPath + "/" + trimmed
+                guard let directory = searchDirectory(for: rule) else { continue }
+                let startFull = rootPath + "/" + directory
                 guard let info = fileInfo(startFull), info.isDirectory, !info.isSymlink else { continue }
                 walk(directory: startFull,
-                     relative: trimmed,
+                     relative: directory,
                      depth: 0,
                      rule: rule,
                      matcher: matcher,
@@ -150,18 +147,30 @@ enum SafetyRuleTargetResolver {
                                      safety: assessment))
     }
 
-    private static func isFilePattern(_ rule: SafetyRule) -> Bool {
-        let last = rule.path.split(separator: "/").last.map(String.init) ?? ""
-        guard last.contains("*") else { return false }
-        return last.contains(".") || last.contains("\\.")
+    private static func searchDirectory(for rule: SafetyRule) -> String? {
+        switch rule.match {
+        case .exact, .prefix:
+            return nil
+        case .glob:
+            let fixed = fixedPrefix(for: rule.path)
+            let trimmed = normalizeRelative(fixed)
+            return trimmed.isEmpty ? nil : trimmed
+        case .regex:
+            guard let pattern = try? PathRegex(pattern: rule.path) else { return nil }
+            let prefix = pattern.literalPrefix
+            let trimmed = normalizeRelative(prefix)
+            guard !trimmed.isEmpty else { return nil }
+            if prefix.hasSuffix("/") { return trimmed }
+            var components = trimmed.split(separator: "/").map(String.init)
+            guard components.count > 1 else { return nil }
+            components.removeLast()
+            return components.joined(separator: "/")
+        }
     }
 
-    private static func fixedPrefix(for rule: SafetyRule) -> String {
-        if rule.match == .regex {
-            return (try? PathRegex(pattern: rule.path))?.literalPrefix ?? ""
-        }
+    private static func fixedPrefix(for pattern: String) -> String {
         var parts: [String] = []
-        for component in rule.path.split(separator: "/").map(String.init) {
+        for component in pattern.split(separator: "/").map(String.init) {
             if component.contains("*") { break }
             parts.append(component)
         }
