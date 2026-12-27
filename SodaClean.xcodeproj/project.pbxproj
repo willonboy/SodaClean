@@ -29,6 +29,7 @@
 		336251A6D27DE6B657D745C7 /* IOSDeviceSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3082815FC470A5B062F26CA3 /* IOSDeviceSetupTests.swift */; };
 		33ECE4C2A3887E7781FE76E4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8C870FDA2A904D75ACC464EA /* Assets.xcassets */; };
 		348331507AA4704E21A0D34B /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 237685CF8307D1F5A8E181AD /* ActivityView.swift */; };
+		35AC8A122E5BC26117EDF5EB /* RecommendedAppsConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */; };
 		35FBDBE994FA0DB03B83F2F7 /* SafetyRuleTargetResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D6291765183B9B7DBB0B983 /* SafetyRuleTargetResolver.swift */; };
 		36099727AE3FFBF0C5C137CD /* BridgeAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43DA4EA53799C62791093D2 /* BridgeAuth.swift */; };
 		3667592B5D8BB460D8F40AB3 /* SodaCleanMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E374BEC92162B8E4E454BC /* SodaCleanMacApp.swift */; };
@@ -50,6 +51,7 @@
 		578F238DB54C01C1FD94ABD9 /* ContainerListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0265820C9BE4601BD520A78B /* ContainerListTests.swift */; };
 		5993273C68125DC102A2BD40 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FEFE1DCF5B11FDB251BD676 /* L10n.swift */; };
 		5B274BE76DE003EA60A09478 /* BridgeProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC6009A6BE90364A4B1566F3 /* BridgeProtocol.swift */; };
+		5B2C5A235F574307432E34BE /* RecommendedAppsConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */; };
 		5E8F2C7E2B0D5D87E8FD0247 /* HDCleanPolicy.m in Sources */ = {isa = PBXBuildFile; fileRef = 34C99944C6CA126000183458 /* HDCleanPolicy.m */; };
 		6216A3E37197E0101A861007 /* BridgeAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43DA4EA53799C62791093D2 /* BridgeAuth.swift */; };
 		63BA3F3D62D40608AEDAC021 /* SafetyScanEnricher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29F7D018984737C90223B0EB /* SafetyScanEnricher.swift */; };
@@ -66,6 +68,7 @@
 		70F2CAD43E0F0090E3620BF8 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6F07DFF9B49AE4621B1AD7EC /* Localizable.strings */; };
 		73E028F3B1F9B7D8EC48516C /* AdvancedToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779DF031562EDACAA77F924F /* AdvancedToolsView.swift */; };
 		750CDD4FF8BFD8BA72462C1A /* PathRegex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D4BBDAAFC499783AEA871D /* PathRegex.swift */; };
+		7614013E306370FCE120AE62 /* RecommendedAppsConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */; };
 		77BF2174710D1DB99998A2C4 /* HDCleanPolicyTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5AE59F731DA3011D68A8C24D /* HDCleanPolicyTests.m */; };
 		7BE853E85328AD540FCE8A22 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6F07DFF9B49AE4621B1AD7EC /* Localizable.strings */; };
 		7C846444E9559EBF504B98A4 /* IOSDeviceSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DF88DE9439C5DA4283FA54C /* IOSDeviceSetup.swift */; };
@@ -84,6 +87,7 @@
 		A63D821E8D47495928A8EE47 /* SafetyRuleValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C873FE66FF75B812F871CB4 /* SafetyRuleValidation.swift */; };
 		A9E7284029F087DF3EAE68BD /* MacContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879C4EB8734FF3039C391C4C /* MacContentView.swift */; };
 		AED3202688A2C52EFA793103 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F6986EC17315A54DD1AC522 /* LocalizationTests.swift */; };
+		B0BE5CAF3F70C223EA2F6AB9 /* RecommendedAppsConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */; };
 		B17ACC127FBA0B037FDAC646 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 737808F79B9DA31C392727E4 /* InfoPlist.strings */; };
 		B2BF38A51EB0E1FD71093D33 /* SafetyRuleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7A0E5056B6E1FD77185786F /* SafetyRuleTests.swift */; };
 		B3669D808E8CEC97761185D1 /* QrCodeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DE1F46D0861A3A681488A09 /* QrCodeScannerView.swift */; };
@@ -180,6 +184,7 @@
 		F7E560BA8D7BA726B75C1B64 /* HDCleanerTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HDCleanerTests.m; sourceTree = "<group>"; };
 		F87281D9AF52DA4B91D9FBBB /* MacCleanerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCleanerModel.swift; sourceTree = "<group>"; };
 		F9638FD1D01390F873EA72A7 /* CleanerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanerViewModel.swift; sourceTree = "<group>"; };
+		FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendedAppsConfig.swift; sourceTree = "<group>"; };
 		FC6009A6BE90364A4B1566F3 /* BridgeProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeProtocol.swift; sourceTree = "<group>"; };
 		FDFA6CB47D0544D9D9731E51 /* SodaCleanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SodaCleanApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -337,6 +342,7 @@
 			children = (
 				5EFA9A05B3275582F06E4B24 /* AppNameConfig.swift */,
 				22D4BBDAAFC499783AEA871D /* PathRegex.swift */,
+				FA5D9F1E313803F3CABBCE02 /* RecommendedAppsConfig.swift */,
 				E111E261A2B67251D9C2239B /* RuleSource.swift */,
 				CBE71165516C17E826C508E3 /* SafetyRuleMatcher.swift */,
 				24A80394C5DCF95B54FBC529 /* SafetyRuleModels.swift */,
@@ -592,6 +598,7 @@
 				640AAFC71C907358A8B1C879 /* MacCleanerModel.swift in Sources */,
 				A9E7284029F087DF3EAE68BD /* MacContentView.swift in Sources */,
 				750CDD4FF8BFD8BA72462C1A /* PathRegex.swift in Sources */,
+				35AC8A122E5BC26117EDF5EB /* RecommendedAppsConfig.swift in Sources */,
 				4D4568C6B563952C618E3E07 /* RuleSource.swift in Sources */,
 				893C5DEB5DAB84189E0E290F /* SafetyRuleMatcher.swift in Sources */,
 				3A41C2A77C4B841E77C1AF57 /* SafetyRuleModels.swift in Sources */,
@@ -630,6 +637,7 @@
 				6EA70E68A50BF2BF2642FEF0 /* L10n.swift in Sources */,
 				C55C9FFD9B3E27EAF209C120 /* PathRegex.swift in Sources */,
 				B3669D808E8CEC97761185D1 /* QrCodeScannerView.swift in Sources */,
+				B0BE5CAF3F70C223EA2F6AB9 /* RecommendedAppsConfig.swift in Sources */,
 				128217C30D99EAD91BAC4BDE /* RuleSource.swift in Sources */,
 				13FF94BAAFEE185E1F881684 /* RuleSourceStore.swift in Sources */,
 				6554404B21B221AA613322AE /* RuleSourcesView.swift in Sources */,
@@ -666,6 +674,7 @@
 				BC736CA2502E0549F966AE1E /* L10n.swift in Sources */,
 				8E3763B78FC1CE6DF7829B88 /* LocalizationTests.swift in Sources */,
 				97AA99CF62123FD5ABFDD276 /* PathRegex.swift in Sources */,
+				5B2C5A235F574307432E34BE /* RecommendedAppsConfig.swift in Sources */,
 				EFBCFCDAD284F98590C2E0BC /* RuleSource.swift in Sources */,
 				CE034ACABCEBB6FC8BEE67E3 /* SafetyRuleMatcher.swift in Sources */,
 				67944F476CC184F02AECAD61 /* SafetyRuleModels.swift in Sources */,
@@ -693,6 +702,7 @@
 				10E938EF5CA96BF3EEC35776 /* MacCleanerModel.swift in Sources */,
 				6DE391C56BED573C901027E7 /* MacClientTests.swift in Sources */,
 				207D3695123B37D8E8ED5412 /* PathRegex.swift in Sources */,
+				7614013E306370FCE120AE62 /* RecommendedAppsConfig.swift in Sources */,
 				15BA505D431F14DDCF41AD47 /* RuleSource.swift in Sources */,
 				D0CCDE09D563762CFD204FB3 /* SafetyRuleMatcher.swift in Sources */,
 				05C18E830EA6DFBA72C2232E /* SafetyRuleModels.swift in Sources */,

@@ -46,6 +46,7 @@
 
 - **自动连接与容器发现**：启动后自动连接 `com.apple.siri.VoiceShortcuts.xpc` 并枚举 App 主容器（仅展示 `/private/var/mobile/Containers/Data/Application` 下的 App 类别沙盒），失败自动重试最多 3 次，仍失败时提供手动重试按钮；首页直接展示按占用排序的应用列表，不默认选中或扫描某个应用。
 - **应用识别**：依次尝试容器元数据、`LSApplicationWorkspace` 本地化名称；受限系统上从容器目录结构（`Saved Application State`、`Preferences`、`SplashBoard`、`HTTPStorages`、`Caches`、`Application Support`）推断 Bundle ID，并映射常见应用中英文名称；无法识别的容器显示 UUID。
+- **更多App 推荐**：iOS 端在启动时从 raw GitHub 与 jsDelivr 镜像并行拉取仓库配置 `config/recommended-apps.json`，校验后缓存完整推荐应用数据（名称、描述、图标地址与商店链接）。配置返回数据时，在右上角“更多工具”页面顶部“更多App”分区按配置顺序展示推荐应用条目（图标、名称、描述，点击打开商店链接）；无数据时隐藏该分区。只要存在推荐数据，右上角“更多工具”按钮显示小红点；点击打开后本次 App 进程内不再显示，重新启动 App 后再次检查并决定是否显示。
 - **应用明细与清理**：点击应用进入目录明细页，集中展示应用维度清理统计、扫描概览、可删除项、导出报告入口与目录树；支持批量删除、快捷删除、导出扫描报告 JSON、导出删除记录与规则草稿，以及导出单个候选目录。
 - **App Group 数据统计**：枚举应用时自动把归属该应用的 App Group 容器附加到应用上，其占用合并计入应用磁盘大小（与 iOS 设置口径一致），并在扫描目录树中作为不可删除的 `App Group` 顶层分组展示，共享缓存与文件同样可查看和清理。
 - **懒加载目录树**：按需展开子目录并加载直接文件，显示符号链接目标、数据库标记、创建时间与修改时间；支持折叠/展开与滚动优化。
@@ -146,8 +147,9 @@ bash tools/sodaclean-install-gui/scripts/build-windows.sh
 说明：
 
 - 真机构建需要配置有效的 `DEVELOPMENT_TEAM` 与签名；`CODE_SIGNING_ALLOWED=NO` 仅用于模拟器或本机编译验证。
-- Windows 图形界面构建会先将最新 Windows CLI 嵌入 `SodaClean-Windows-amd64.exe`；`tools/sodaclean-install-gui/bundle/` 中的内嵌 CLI 二进制与 `dist/` 产物均已加入 `.gitignore`。
+- Windows 图形界面构建会先将最新 Windows CLI 嵌入 `SodaClean-Windows-amd64.exe`；`tools/sodaclean-install-gui/bundle/` 中的内嵌 CLI 二进制已纳入仓库跟踪，`dist/` 产物仍加入 `.gitignore`。
 - `FPCarrier` 优先从本应用 `Documents` 目录的书签提取 FileProvider 标识，无需登录 iCloud Drive；自身书签不可用时回退到 `/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs` 书签。
+- **推荐应用配置**：推荐应用由仓库中的 `config/recommended-apps.json` 管理，从 raw GitHub 与 jsDelivr 镜像拉取，执行 schema 校验并缓存 24 小时（内存缓存 10 分钟）。修改该文件即可动态调整“更多工具”顶部展示的推荐应用，格式见 `config/README.md`。
 
 ## 免 Xcode 安装（CLI + Skill）
 
@@ -279,6 +281,7 @@ Mac 管理端与 iOS 采集端通过加密且双向认证的 Bridge v2 通道通
 | iOS 规则源配置 | `Application Support/SodaClean/rule-sources.json` |
 | iOS 规则缓存 | `Library/Caches/SodaClean/SafetyRules/<规则源ID>/<bundleId>.json` |
 | iOS/Mac 应用名称配置缓存 | `Library/Caches/SodaClean/SafetyRules/AppNames/app-names.json`（iOS 应用沙盒）与 `~/Library/Caches/SodaClean/SafetyRules/AppNames/app-names.json`（Mac） |
+| iOS 推荐应用缓存 | `Library/Caches/SodaClean/SafetyRules/RecommendedApps/recommended-apps.json`（iOS 应用沙盒） |
 | iOS 预览临时文件 | 应用临时目录（关闭预览弹层后自动清理） |
 
 ## 为什么数据清理不提供 CLI 或 MCP
@@ -336,9 +339,9 @@ SodaClean/
 │   ├── Auth/                           # 桥接身份、Keychain 信任记录、握手与加密帧
 │   ├── L10n.swift                      # 本地化辅助（按系统语言加载显式词条表）
 │   ├── Localization/                   # 中英文词条表
-│   └── SafetyRules/                    # 规则模型、线性正则、拉取缓存、扫描增强、文件解析与远端应用名称配置
+│   └── SafetyRules/                    # 规则模型、线性正则、拉取缓存、扫描增强、文件解析、远端应用名称与推荐应用配置
 ├── rules/                              # 按 Bundle ID 存放的在线安全规则、schema 与聚合文件
-├── config/                             # 远端应用元数据配置，如 app-names.json
+├── config/                             # 远端应用元数据配置，如 app-names.json 与 recommended-apps.json
 ├── SodaClean/                         # iOS 采集端 target
 │   ├── App/                            # SwiftUI 入口、应用列表、应用明细、更多工具、目录树、预览、规则源与二维码扫描
 │   ├── Network/CommandServer.swift     # 加密认证桥接服务（NWListener）
@@ -403,7 +406,7 @@ cd tools/sodaclean-install-gui && go test ./... -count=1
 - `HDCleanerTests`：扫描统计与候选白名单筛选、截断、嵌套目录删除、目录连同数据库完整删除、单个普通文件/数据库文件/符号链接删除、固定沙盒目录/容器根/外部路径/符号链接父组件拒绝、报告与目录导出、列目录（含符号链接目标）、分块读写、创建目录/符号链接、目录占用统计、容器元数据解析、应用显示名与容器结构/偏好文件 Bundle ID 推断。
 - `DirectoryTreeTests`：目录树排序与嵌套、懒加载直接文件、空目录/加载中/读取失败占位、快捷删除策略、自动重试最多 3 次策略、预览临时文件名清理。
 - `ContainerListTests`：应用列表按名称与 Bundle ID 大小写不敏感搜索、空白查询、按磁盘大小排序。
-- `SafetyRuleTests`：线性正则语法与拒绝回溯语法、exact/prefix/glob/regex、deny 优先、父目录含 deny 子目录降级、过期/低置信度降级、严格 JSON 字段与日期顺序、危险 allow 语料拒绝、扫描增强、文件级规则解析与规则源 URL。
+- `SafetyRuleTests`：线性正则语法与拒绝回溯语法、exact/prefix/glob/regex、deny 优先、父目录含 deny 子目录降级、过期/低置信度降级、严格 JSON 字段与日期顺序、危险 allow 语料拒绝、扫描增强、文件级规则解析与规则源 URL，以及推荐应用配置校验、缓存、回退与镜像拉取。
 - `LocalizationTests`（iOS/Mac）：中英文词条 key 集合一致、英文翻译不含中文字符、占位符类型/数量/顺序一致、关键本地化 key 覆盖、按指定语言格式化、文件时间戳摘要。
 - `MacClientTests`：真实 TCP 连接 v2 加密 Mock Server，覆盖握手/授权、连接、ping、设备 connect、状态与断开、`discover` 过滤 App 容器与异步 `size`、自动扫描、目录树懒加载与断开清理、预览格式分类与 App 内预览/临时文件清理、多选预览与批量读取、目录与文件混合批量删除、目录备份（清单、payload、目录与符号链接）、大文件分块备份与恢复、恢复校验失败、删除大小统计与持久化、Shift 范围选择。
 - `IOSDeviceSetupTests`：`doctor --json` / `status --json` 解码（含设备安装状态检测字段）、按 UDID 安装记录读写、安装/续签/登录参数构造（不含密码）、到期状态计算与 CLI 可执行文件查找。
@@ -411,7 +414,7 @@ cd tools/sodaclean-install-gui && go test ./... -count=1
 - `tools/sodaclean-install/main_test.go` / `release_test.go`：覆盖平台资源哈希固定、Apple ID 参数不含密码、设备 UDID 解析与错误、下载与 SHA256 校验、tar.gz/zip 解压、cider 下载/强制更新、最新 Release IPA 解析（digest、`.sha256`、`SHA256SUMS`，只接受 `SodaClean-unsigned.ipa`、拒绝旧版资产名）、doctor/login/install/refresh/status/team/trust 流程、依赖 JSON/确认/取消/非交互行为、JSON 输出、按 UDID 的状态持久化与迁移、cider 修复与退出码；Windows 标签测试覆盖依赖探测、数字签名失败、UAC 取消与服务启动（本地交叉编译，CI 在 Windows 上执行）。
 - `tools/sodaclean-install-gui/app_test.go` 与 `system_windows_test.go`：mygo 无头界面/模型测试覆盖登录脚本转义加固、安装/续签/依赖参数不含凭据、记录存储与状态合并、登录轮询、设备选择与离线到期提醒、自动获取最新 Release IPA 且不显示手动 IPA 选择控件、依赖确认默认取消、刷新失败状态清理、界面可见文案脱敏，以及 Windows 内嵌 CLI 释放。
 
-开发验证时 iOS 测试 96 个、Mac 测试 46 个全部通过，包含桥接握手、加密帧、信任记录、v2 Mock 客户端、App Group 统计、权限简化与 iOS 设备安装管理覆盖。模拟器测试不覆盖真机 XPC 连接、沙盒逃逸授权、相机扫码和真实网络规则拉取。免 Xcode 安装 CLI 的 macOS 真机签名安装需要用户本人使用自己的 Apple ID 与解锁设备完成；Windows 图形界面已通过无头测试、Windows 交叉编译与本地单文件 exe 构建验证，真实 Windows + iPhone 环境下的端到端签名、UAC 依赖安装与续签仍需在 Windows 机器上验证；已验证的部分与未验收边界见 [docs/install-without-xcode.md](docs/install-without-xcode.md)。
+开发验证时 iOS 测试 99 个、Mac 测试 46 个全部通过，包含桥接握手、加密帧、信任记录、v2 Mock 客户端、App Group 统计、权限简化、推荐应用配置校验/缓存/镜像拉取与 iOS 设备安装管理覆盖。模拟器测试不覆盖真机 XPC 连接、沙盒逃逸授权、相机扫码以及真实网络规则/配置拉取。免 Xcode 安装 CLI 的 macOS 真机签名安装需要用户本人使用自己的 Apple ID 与解锁设备完成；Windows 图形界面已通过无头测试、Windows 交叉编译与本地单文件 exe 构建验证，真实 Windows + iPhone 环境下的端到端签名、UAC 依赖安装与续签仍需在 Windows 机器上验证；已验证的部分与未验收边界见 [docs/install-without-xcode.md](docs/install-without-xcode.md)。
 
 ## 常见问题
 

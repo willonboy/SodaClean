@@ -389,6 +389,53 @@ final class SafetyRuleTests: XCTestCase {
         XCTAssertEqual(AppNameConfigValidation.decode(badDate).error, "invalid-updated-at")
     }
 
+    func testRecommendedAppsConfigValidationAcceptsAndRejectsInvalidConfigs() throws {
+        let valid = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","source":"https://github.com/willonboy/SodaClean/blob/master/config/recommended-apps.json","apps":[
+          {"id":"demo.focus","name":"Focus","description":"Stay focused","icon_url":"https://cdn.example.com/focus.png","store_url":"https://apps.apple.com/app/id1"},
+          {"id":"demo.notes","name":"Notes","store_url":"https://apps.apple.com/app/id2"}
+        ]}
+        """.data(using: .utf8)!
+        let result = RecommendedAppsConfigValidation.decode(valid)
+        XCTAssertNil(result.error)
+        let apps = try XCTUnwrap(result.apps)
+        XCTAssertEqual(apps.map(\.id), ["demo.focus", "demo.notes"])
+        XCTAssertEqual(apps[0].name, "Focus")
+        XCTAssertEqual(apps[0].description, "Stay focused")
+        XCTAssertEqual(apps[0].iconURL?.absoluteString, "https://cdn.example.com/focus.png")
+        XCTAssertEqual(apps[0].storeURL.absoluteString, "https://apps.apple.com/app/id1")
+        XCTAssertEqual(apps[1].description, "")
+        XCTAssertNil(apps[1].iconURL)
+
+        let empty = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(RecommendedAppsConfigValidation.decode(empty).apps, [])
+
+        let duplicate = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[
+          {"id":"demo.app","name":"Demo","store_url":"https://apps.apple.com/app/id1"},
+          {"id":"demo.app","name":"Demo 2","store_url":"https://apps.apple.com/app/id2"}
+        ]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(RecommendedAppsConfigValidation.decode(duplicate).error, "duplicate-id")
+
+        let unknownField = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.app","name":"Demo","store_url":"https://apps.apple.com/app/id1","extra":true}]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(RecommendedAppsConfigValidation.decode(unknownField).error, "unknown-field")
+
+        let invalidStoreURL = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.app","name":"Demo","store_url":"javascript:alert(1)"}]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(RecommendedAppsConfigValidation.decode(invalidStoreURL).error, "invalid-store-url")
+
+        let invalidIconURL = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.app","name":"Demo","icon_url":"not a url","store_url":"https://apps.apple.com/app/id1"}]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(RecommendedAppsConfigValidation.decode(invalidIconURL).error, "invalid-icon-url")
+    }
+
     func testAppNameLookupSupportsExactPrefixAndGroupIdentifiers() {
         let names = [
             "com.tencent": "腾讯",
@@ -467,6 +514,198 @@ final class SafetyRuleTests: XCTestCase {
 
         let refreshed = await cachedRepository.loadAppNames(forceRefresh: true)
         XCTAssertEqual(refreshed["com.example.demo"], "示例应用")
+    }
+
+    func testRepositoryLoadsCachesAndFallsBackToRecommendedAppsConfig() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-recommended-config-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let payload = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[
+          {"id":"demo.focus","name":"Focus","description":"Stay focused","store_url":"https://apps.apple.com/app/id1"},
+          {"id":"demo.notes","name":"Notes","store_url":"https://apps.apple.com/app/id2"}
+        ]}
+        """.data(using: .utf8)!
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let expectedPath = "/willonboy/SodaClean/master/config/recommended-apps.json"
+            guard url.host == "raw.githubusercontent.com", url.path == expectedPath else {
+                let response = HTTPURLResponse(url: url,
+                                               statusCode: 404,
+                                               httpVersion: nil,
+                                               headerFields: nil)!
+                return (response, Data())
+            }
+            let response = HTTPURLResponse(url: url,
+                                           statusCode: 200,
+                                           httpVersion: nil,
+                                           headerFields: ["ETag": "\"r1\""])!
+            return (response, payload)
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let first = await repository.loadRecommendedApps()
+        XCTAssertEqual(first.map(\.id), ["demo.focus", "demo.notes"])
+        XCTAssertEqual(first.first?.name, "Focus")
+        XCTAssertEqual(first.first?.description, "Stay focused")
+        XCTAssertEqual(first.first?.storeURL.absoluteString, "https://apps.apple.com/app/id1")
+
+        let cacheFile = cacheDirectory
+            .appendingPathComponent("RecommendedApps", isDirectory: true)
+            .appendingPathComponent("recommended-apps.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+
+        AppNameMockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
+        let cachedRepository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let cached = await cachedRepository.loadRecommendedApps()
+        XCTAssertEqual(cached, first)
+
+        let refreshed = await cachedRepository.loadRecommendedApps(forceRefresh: true)
+        XCTAssertEqual(refreshed, first)
+    }
+
+    func testRepositoryUsesMirrorWhenPrimaryRecommendedAppsSourceIsBlocked() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-recommended-mirror-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let payload = """
+        {"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.focus","name":"Focus","store_url":"https://apps.apple.com/app/id1"}]}
+        """.data(using: .utf8)!
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            switch url.host {
+            case "raw.githubusercontent.com":
+                throw URLError(.cannotConnectToHost)
+            case "gcore.jsdelivr.net":
+                guard url.path == "/gh/willonboy/SodaClean@master/config/recommended-apps.json" else {
+                    throw URLError(.badURL)
+                }
+                let response = HTTPURLResponse(url: url,
+                                               statusCode: 200,
+                                               httpVersion: nil,
+                                               headerFields: nil)!
+                return (response, payload)
+            default:
+                let response = HTTPURLResponse(url: url,
+                                               statusCode: 404,
+                                               httpVersion: nil,
+                                               headerFields: nil)!
+                return (response, Data())
+            }
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let apps = await repository.loadRecommendedApps()
+        XCTAssertEqual(apps.map(\.id), ["demo.focus"])
+        let cacheFile = cacheDirectory
+            .appendingPathComponent("RecommendedApps", isDirectory: true)
+            .appendingPathComponent("recommended-apps.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+    }
+
+    func testRecommendedApps304FromCachedMirrorDoesNotHideNewPrimaryConfig() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-recommended-304-race-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let oldPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-26","apps":[{"id":"demo.old","name":"Old","store_url":"https://apps.apple.com/app/id1"}]}"#.data(using: .utf8)!
+        let newPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-27","apps":[{"id":"demo.new","name":"New","store_url":"https://apps.apple.com/app/id2"}]}"#.data(using: .utf8)!
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let isPrimary = url.host == "raw.githubusercontent.com"
+            let isCachedMirror = url.host == "gcore.jsdelivr.net"
+
+            if isPrimary {
+                if request.value(forHTTPHeaderField: "If-None-Match") != nil {
+                    throw URLError(.badServerResponse)
+                }
+                if request.httpMethod == "GET" {
+                    Thread.sleep(forTimeInterval: 0.1)
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, newPayload)
+                }
+            }
+
+            if isCachedMirror {
+                let etag = request.value(forHTTPHeaderField: "If-None-Match")
+                if etag == "\"cached\"" {
+                    return (HTTPURLResponse(url: url, statusCode: 304, httpVersion: nil, headerFields: ["ETag": "\"cached\""])!, Data())
+                }
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"cached\""])!, oldPayload)
+            }
+
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let initial = await repository.loadRecommendedApps()
+        XCTAssertEqual(initial.map(\.id), ["demo.old"])
+
+        let refreshed = await repository.loadRecommendedApps(forceRefresh: true)
+        XCTAssertEqual(refreshed.map(\.id), ["demo.new"])
+    }
+
+    func testAppNames304FromCachedMirrorDoesNotHideNewPrimaryConfig() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-appnames-304-race-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AppNameMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let oldPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-26","names":{"com.example.old":"旧名称"}}"#.data(using: .utf8)!
+        let newPayload = #"{"schemaVersion":1,"updatedAt":"2026-12-27","names":{"com.example.new":"新名称"}}"#.data(using: .utf8)!
+        let primaryRequestLock = NSLock()
+        var primaryRequestCount = 0
+
+        AppNameMockURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let isPrimary = url.host == "raw.githubusercontent.com"
+            let isCachedMirror = url.host == "gcore.jsdelivr.net"
+
+            if isPrimary {
+                primaryRequestLock.lock()
+                primaryRequestCount += 1
+                let requestNumber = primaryRequestCount
+                primaryRequestLock.unlock()
+                if requestNumber == 1 {
+                    throw URLError(.cannotConnectToHost)
+                }
+                if request.httpMethod == "GET" {
+                    Thread.sleep(forTimeInterval: 0.1)
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, newPayload)
+                }
+            }
+
+            if isCachedMirror {
+                if request.value(forHTTPHeaderField: "If-None-Match") == "\"cached\"" {
+                    return (HTTPURLResponse(url: url, statusCode: 304, httpVersion: nil, headerFields: ["ETag": "\"cached\""])!, Data())
+                }
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"cached\""])!, oldPayload)
+            }
+
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let repository = SafetyRuleRepository(session: session, cacheDirectory: cacheDirectory)
+        let initial = await repository.loadAppNames()
+        XCTAssertEqual(initial["com.example.old"], "旧名称")
+
+        let refreshed = await repository.loadAppNames(forceRefresh: true)
+        XCTAssertEqual(refreshed["com.example.new"], "新名称")
     }
 
     func testRepositoryUsesMirrorWhenPrimaryAppNameSourceIsBlocked() async throws {

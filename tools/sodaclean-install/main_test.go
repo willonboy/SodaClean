@@ -1161,46 +1161,6 @@ func TestSetupAndDataRootEnv(t *testing.T) {
 	}
 }
 
-func TestLegacyDataRootMigrationAndEnvFallback(t *testing.T) {
-	base := t.TempDir()
-	legacy := filepath.Join(base, "ztappclean-install")
-	root := filepath.Join(base, "sodaclean-install")
-	if err := os.MkdirAll(filepath.Join(legacy, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(legacy, "bin", "cider"), []byte("patched"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got := migrateLegacyDataRoot(root); got != root {
-		t.Fatalf("migrateLegacyDataRoot = %q, want %q", got, root)
-	}
-	if _, err := os.Stat(filepath.Join(root, "bin", "cider")); err != nil {
-		t.Fatalf("migrated cider missing: %v", err)
-	}
-	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
-		t.Fatalf("legacy data root should be moved, stat err = %v", err)
-	}
-	if got := migrateLegacyDataRoot(root); got != root {
-		t.Fatalf("existing root should be kept, got %q", got)
-	}
-
-	customLegacy := filepath.Join(base, "legacy-home")
-	t.Setenv(dataRootEnv, "")
-	t.Setenv(legacyDataRootEnv, customLegacy)
-	got, err := defaultDataRoot()
-	if err != nil || got != filepath.Clean(customLegacy) {
-		t.Fatalf("defaultDataRoot legacy env = %q, %v", got, err)
-	}
-
-	customCider := filepath.Join(base, "bin", "cider")
-	t.Setenv(ciderPathEnv, "")
-	t.Setenv(legacyCiderPathEnv, customCider)
-	a, _, _ := newTestInstaller(t, newFakeRunner())
-	if a.ciderPath() != filepath.Clean(customCider) {
-		t.Fatalf("ciderPath legacy env = %q", a.ciderPath())
-	}
-}
-
 func TestParseFlagsHelpAndExtraArgs(t *testing.T) {
 	fs, err := parseFlags("demo", []string{"--help"}, func(fs *flag.FlagSet) {})
 	if !errors.Is(err, flag.ErrHelp) || fs == nil {

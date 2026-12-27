@@ -14,6 +14,7 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 
 mkdir -p "$DIST" "$BUNDLE"
+DIST="$(cd "$DIST" && pwd)"
 
 echo "Building Windows CLI..."
 (

@@ -878,6 +878,37 @@ final class MacClientTests: XCTestCase {
         model.disconnect()
     }
 
+    func testRestoreBackupRejectsPayloadSymlinkOutsideBackupDirectory() async throws {
+        let server = MockBridgeServer()
+        let port = try await server.start()
+        defer { server.stop() }
+        let backupRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-symlink-restore-\(UUID().uuidString)", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sodaclean-outside-payload-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: backupRoot)
+            try? FileManager.default.removeItem(at: outsideRoot)
+        }
+
+        let model = try await connectedModel(backupRoot: backupRoot, server: server, port: port)
+        let caches = try XCTUnwrap(model.scan?.candidates.first(where: { $0.relativePath == "Library/Caches" }))
+        await model.backupDirectory(caches)
+        let backup = try XCTUnwrap(model.latestBackup(for: caches))
+
+        try FileManager.default.createDirectory(at: outsideRoot, withIntermediateDirectories: true)
+        try Data("bad".utf8).write(to: outsideRoot.appendingPathComponent("nested.txt"))
+        let payloadSubdirectory = backup.payloadURL.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.removeItem(at: payloadSubdirectory)
+        try FileManager.default.createSymbolicLink(at: payloadSubdirectory, withDestinationURL: outsideRoot)
+
+        await model.restoreBackup(backup)
+
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertNil(server.recordedWrites()[caches.path + "/sub/nested.txt"])
+        model.disconnect()
+    }
+
     func testQuickDeleteSupportsNestedDirectoriesFilesAndSymlinks() async throws {
         let server = MockBridgeServer()
         let port = try await server.start()

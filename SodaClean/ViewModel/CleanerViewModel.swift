@@ -81,6 +81,8 @@ final class ContainerSizeStore: ObservableObject {
 final class CleanerViewModel: ObservableObject {
     @Published var targetPath: String = ""
     @Published var containers: [InstalledContainer] = []
+    @Published private(set) var recommendedApps: [RecommendedApp] = []
+    @Published private(set) var showsRecommendedAppsBadge: Bool = false
     @Published var scan: ScanSummary?
     @Published var isBusy: Bool = false
     @Published private(set) var busyKind: BusyKind?
@@ -131,6 +133,7 @@ final class CleanerViewModel: ObservableObject {
     private var sizeLoadTask: Task<Void, Never>?
     private var autoSetupTask: Task<Void, Never>?
     private var pendingScanTask: Task<Void, Never>?
+    private var recommendedBadgeDismissed: Bool = false
     private var scanGeneration: Int = 0
     private var treeLoadGeneration: Int = 0
     private var treeRowGeneration: Int = 0
@@ -166,6 +169,9 @@ final class CleanerViewModel: ObservableObject {
         }
         commandServer.start()
         startAutomaticSetup()
+        Task { [weak self] in
+            await self?.refreshRecommendedApps(forceRefresh: true)
+        }
     }
 
     // MARK: - Derived state
@@ -465,6 +471,24 @@ final class CleanerViewModel: ObservableObject {
         loadContainerSizes()
         setBusy(false, status: L10n.text("容器枚举完成"))
         return true
+    }
+
+    private func refreshRecommendedApps(forceRefresh: Bool) async {
+        let apps = await safetyRules.loadRecommendedApps(forceRefresh: forceRefresh)
+        guard !Task.isCancelled else { return }
+        recommendedApps = apps
+        if !apps.isEmpty {
+            appendLog("recommended apps loaded: \(apps.count)")
+        }
+        if !recommendedBadgeDismissed {
+            showsRecommendedAppsBadge = !apps.isEmpty
+        }
+    }
+
+    /// Clears the in-memory "new recommendations" badge until the next app launch.
+    func markRecommendedAppsViewed() {
+        recommendedBadgeDismissed = true
+        showsRecommendedAppsBadge = false
     }
 
     func loadContainerSizes() {

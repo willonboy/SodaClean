@@ -32,16 +32,13 @@ import (
 )
 
 const (
-	cliVersion         = "1.0.0"
-	defaultBundleID    = "com.zt.appclean"
-	defaultIPAFile     = "SodaClean-unsigned.ipa"
-	ipaURLEnv          = "SODACLEAN_INSTALL_IPA_URL"
-	ciderPathEnv       = "SODACLEAN_CIDER_PATH"
-	dataRootEnv        = "SODACLEAN_INSTALL_HOME"
-	legacyIPAURLEnv    = "ZTAPPCLEAN_INSTALL_IPA_URL"
-	legacyCiderPathEnv = "ZTAPPCLEAN_CIDER_PATH"
-	legacyDataRootEnv  = "ZTAPPCLEAN_INSTALL_HOME"
-	freeProfileExpiry  = 7 * 24 * time.Hour
+	cliVersion        = "1.0.0"
+	defaultBundleID   = "com.zt.appclean"
+	defaultIPAFile    = "SodaClean-unsigned.ipa"
+	ipaURLEnv         = "SODACLEAN_INSTALL_IPA_URL"
+	ciderPathEnv      = "SODACLEAN_CIDER_PATH"
+	dataRootEnv       = "SODACLEAN_INSTALL_HOME"
+	freeProfileExpiry = 7 * 24 * time.Hour
 )
 
 const (
@@ -156,43 +153,15 @@ func newInstaller() *installer {
 	}
 }
 
-func envValue(primary, legacy string) string {
-	if value := strings.TrimSpace(os.Getenv(primary)); value != "" {
-		return value
-	}
-	return strings.TrimSpace(os.Getenv(legacy))
+func envValue(name string) string {
+	return strings.TrimSpace(os.Getenv(name))
 }
 
 func defaultDataRoot() (string, error) {
-	if custom := envValue(dataRootEnv, legacyDataRootEnv); custom != "" {
+	if custom := envValue(dataRootEnv); custom != "" {
 		return filepath.Clean(custom), nil
 	}
-	root, err := platformDataRoot()
-	if err != nil {
-		return "", err
-	}
-	return migrateLegacyDataRoot(root), nil
-}
-
-// migrateLegacyDataRoot moves an existing ztappclean-install data directory to
-// the SodaClean path so downloaded cider binaries, install records and the
-// user's existing local setup remain available after the rename.
-func migrateLegacyDataRoot(root string) string {
-	if _, err := os.Stat(root); err == nil {
-		return root
-	}
-	legacy := filepath.Join(filepath.Dir(root), "ztappclean-install")
-	if legacy == root {
-		return root
-	}
-	info, err := os.Stat(legacy)
-	if err != nil || !info.IsDir() {
-		return root
-	}
-	if err := os.Rename(legacy, root); err == nil {
-		return root
-	}
-	return legacy
+	return platformDataRoot()
 }
 
 func stdinIsTerminal() bool {
@@ -327,7 +296,7 @@ func parseFlags(name string, args []string, setup func(*flag.FlagSet)) (*flag.Fl
 }
 
 func (a *installer) ciderPath() string {
-	if custom := envValue(ciderPathEnv, legacyCiderPathEnv); custom != "" {
+	if custom := envValue(ciderPathEnv); custom != "" {
 		return filepath.Clean(custom)
 	}
 	return filepath.Join(a.dataRoot, "bin", a.spec.CiderBinaryName)
@@ -337,7 +306,7 @@ func (a *installer) requireCider() (string, error) {
 	path := a.ciderPath()
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() {
-		if envValue(ciderPathEnv, legacyCiderPathEnv) != "" {
+		if envValue(ciderPathEnv) != "" {
 			return "", fail(exitDependency, "%s 指向的 cider 不可用: %s", ciderPathEnv, path)
 		}
 		return "", fail(exitDependency, "cider 尚未安装，请先运行 `sodaclean-install setup`")
@@ -355,7 +324,7 @@ func (a *installer) assetForArch() (ciderAsset, error) {
 
 func (a *installer) ensureCider(force bool) (string, error) {
 	path := a.ciderPath()
-	if custom := envValue(ciderPathEnv, legacyCiderPathEnv); custom != "" {
+	if custom := envValue(ciderPathEnv); custom != "" {
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			return path, nil
 		}
@@ -838,7 +807,7 @@ func (a *installer) cmdSetup(args []string) error {
 		return err
 	}
 	force := fs.Lookup("force").Value.String() == "true"
-	if !force && envValue(ciderPathEnv, legacyCiderPathEnv) == "" {
+	if !force && envValue(ciderPathEnv) == "" {
 		path := a.ciderPath()
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			if _, verr := a.runner.Output(path, "--version"); verr != nil {
@@ -1315,7 +1284,7 @@ func (a *installer) resolveIPA(ipaPath, ipaURL, sha string) (path string, source
 		return "", "", "", fail(exitUsage, "不能同时指定 --ipa 和 --ipa-url")
 	}
 	if ipaPath == "" && ipaURL == "" {
-		ipaURL = envValue(ipaURLEnv, legacyIPAURLEnv)
+		ipaURL = envValue(ipaURLEnv)
 	}
 	if ipaPath == "" && ipaURL == "" {
 		path, sourceURL, sha256Hex, err := a.resolveLatestReleaseIPA()

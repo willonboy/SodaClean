@@ -65,7 +65,7 @@ func TestResolveIPADefaultsToLatestReleaseDigest(t *testing.T) {
 	}
 }
 
-func TestResolveIPALatestSupportsChecksumAssetAndRejectsLegacyName(t *testing.T) {
+func TestResolveIPALatestSupportsChecksumAssetAndRejectsUnexpectedName(t *testing.T) {
 	payload := []byte("checksum-release-ipa")
 	sum := sha256Hex(payload)
 	var server *httptest.Server
@@ -83,11 +83,11 @@ func TestResolveIPALatestSupportsChecksumAssetAndRejectsLegacyName(t *testing.T)
 			_, _ = w.Write([]byte(sum + "  SodaClean-unsigned.ipa\n"))
 		case "/download/SodaClean-unsigned.ipa":
 			_, _ = w.Write(payload)
-		case "/releases/legacy":
+		case "/releases/unexpected":
 			_ = json.NewEncoder(w).Encode(githubRelease{
 				TagName: "v1.0.0",
 				Assets: []githubReleaseAsset{
-					{Name: "ZTAppClean-unsigned.ipa", BrowserDownloadURL: server.URL + "/download/ZTAppClean-unsigned.ipa"},
+					{Name: "OtherApp-unsigned.ipa", BrowserDownloadURL: server.URL + "/download/OtherApp-unsigned.ipa"},
 				},
 			})
 		default:
@@ -106,9 +106,9 @@ func TestResolveIPALatestSupportsChecksumAssetAndRejectsLegacyName(t *testing.T)
 		t.Fatalf("unexpected checksum result: path=%q sha=%q", path, gotSHA)
 	}
 
-	a.releaseAPIURL = server.URL + "/releases/legacy"
+	a.releaseAPIURL = server.URL + "/releases/unexpected"
 	if _, _, _, err := a.resolveIPA("", "", ""); err == nil || !strings.Contains(err.Error(), "没有找到未签名 IPA") {
-		t.Fatalf("legacy IPA name must not be accepted: %v", err)
+		t.Fatalf("unexpected IPA name must not be accepted: %v", err)
 	}
 }
 

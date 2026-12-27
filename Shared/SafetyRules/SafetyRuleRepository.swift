@@ -58,11 +58,18 @@ actor SafetyRuleRepository {
         case notModified
     }
 
+    private enum RecommendedAppsFetchOutcome {
+        case apps(data: Data, apps: [RecommendedApp], url: String, etag: String?)
+        case notModified
+    }
+
     private let session: URLSession
     private let cacheDirectory: URL
     private var memoryCache: [String: (rules: LoadedSafetyRules, storedAt: Date)] = [:]
     private var appNameCache: (names: [String: String], storedAt: Date)?
     private var appNameFailureAt: Date?
+    private var recommendedAppsCache: (apps: [RecommendedApp], storedAt: Date)?
+    private var recommendedAppsFailureAt: Date?
 
     private static let mirrorBaseURL = "https://cdn.jsdelivr.net/gh/willonboy/SodaClean@master/rules"
     private static let appNameURLs: [URL] = [
@@ -70,6 +77,12 @@ actor SafetyRuleRepository {
         URL(string: "https://gcore.jsdelivr.net/gh/willonboy/SodaClean@master/config/app-names.json")!,
         URL(string: "https://jsdelivr.b-cdn.net/gh/willonboy/SodaClean@master/config/app-names.json")!,
         URL(string: "https://cdn.jsdelivr.net/gh/willonboy/SodaClean@master/config/app-names.json")!,
+    ]
+    private static let recommendedAppsURLs: [URL] = [
+        URL(string: "https://raw.githubusercontent.com/willonboy/SodaClean/master/config/recommended-apps.json")!,
+        URL(string: "https://gcore.jsdelivr.net/gh/willonboy/SodaClean@master/config/recommended-apps.json")!,
+        URL(string: "https://jsdelivr.b-cdn.net/gh/willonboy/SodaClean@master/config/recommended-apps.json")!,
+        URL(string: "https://cdn.jsdelivr.net/gh/willonboy/SodaClean@master/config/recommended-apps.json")!,
     ]
     private static let successTTL: TimeInterval = 24 * 60 * 60
     private static let failureTTL: TimeInterval = 60 * 60
@@ -287,6 +300,7 @@ actor SafetyRuleRepository {
     private func fetchAppNames(cachedETag: String?,
                                cachedURL: String?) async -> AppNameFetchOutcome? {
         return await withTaskGroup(of: AppNameFetchOutcome?.self) { group -> AppNameFetchOutcome? in
+            var receivedNotModified = false
             for url in Self.appNameURLs {
                 let etag = url.absoluteString == cachedURL ? cachedETag : nil
                 group.addTask {
@@ -306,11 +320,144 @@ actor SafetyRuleRepository {
             }
             for await outcome in group {
                 guard let outcome else { continue }
+                if case .notModified = outcome {
+                    receivedNotModified = true
+                    continue
+                }
                 group.cancelAll()
                 return outcome
             }
-            return nil
+            return receivedNotModified ? .notModified : nil
         }
+    }
+
+    func loadRecommendedApps(forceRefresh: Bool = false) async -> [RecommendedApp] {
+        let now = Date()
+        if !forceRefresh,
+           let cached = recommendedAppsCache,
+           now.timeIntervalSince(cached.storedAt) < Self.memoryTTL {
+            return cached.apps
+        }
+
+        let paths = recommendedAppsCachePaths()
+        let meta = readMeta(paths.meta)
+        let cached = readCachedRecommendedApps(paths: paths)
+
+        if !forceRefresh, let meta, let cached,
+           now.timeIntervalSince(meta.fetchedAt) < Self.successTTL {
+            rememberRecommendedApps(cached, at: now)
+            return cached
+        }
+        if !forceRefresh, let failureAt = recommendedAppsFailureAt,
+           now.timeIntervalSince(failureAt) < Self.failureTTL {
+            if let cached {
+                rememberFailedRecommendedApps(cached, at: now)
+                return cached
+            }
+            return []
+        }
+
+        if let outcome = await fetchRecommendedApps(cachedETag: meta?.etag, cachedURL: meta?.url) {
+            switch outcome {
+            case .apps(let data, let apps, let url, let etag):
+                storeRecommendedApps(data: data,
+                                     apps: apps,
+                                     url: url,
+                                     etag: etag,
+                                     paths: paths,
+                                     now: now)
+                return apps
+            case .notModified:
+                if let cached {
+                    var nextMeta = meta ?? CacheMeta(url: Self.recommendedAppsURLs[0].absoluteString,
+                                                     etag: nil,
+                                                     fetchedAt: now,
+                                                     notFound: false)
+                    nextMeta.fetchedAt = now
+                    writeMeta(paths.meta, meta: nextMeta)
+                    rememberRecommendedApps(cached, at: now)
+                    return cached
+                }
+            }
+        }
+
+        recommendedAppsFailureAt = now
+        if let cached {
+            rememberFailedRecommendedApps(cached, at: now)
+            return cached
+        }
+        return []
+    }
+
+    private func fetchRecommendedApps(cachedETag: String?,
+                                      cachedURL: String?) async -> RecommendedAppsFetchOutcome? {
+        return await withTaskGroup(of: RecommendedAppsFetchOutcome?.self) { group -> RecommendedAppsFetchOutcome? in
+            var receivedNotModified = false
+            for url in Self.recommendedAppsURLs {
+                let etag = url.absoluteString == cachedURL ? cachedETag : nil
+                group.addTask {
+                    switch await self.fetch(url: url, etag: etag) {
+                    case .data(let data, let etag, let responseURL):
+                        guard let apps = RecommendedAppsConfigValidation.decode(data).apps else { return nil }
+                        return .apps(data: data,
+                                     apps: apps,
+                                     url: responseURL,
+                                     etag: etag)
+                    case .notModified:
+                        return .notModified
+                    case .notFound, .failure:
+                        return nil
+                    }
+                }
+            }
+            for await outcome in group {
+                guard let outcome else { continue }
+                if case .notModified = outcome {
+                    receivedNotModified = true
+                    continue
+                }
+                group.cancelAll()
+                return outcome
+            }
+            return receivedNotModified ? .notModified : nil
+        }
+    }
+
+    private func recommendedAppsCachePaths() -> (data: URL, meta: URL) {
+        let directory = cacheDirectory.appendingPathComponent("RecommendedApps", isDirectory: true)
+        return (directory.appendingPathComponent("recommended-apps.json"),
+                directory.appendingPathComponent("recommended-apps.meta.json"))
+    }
+
+    private func readCachedRecommendedApps(paths: (data: URL, meta: URL)) -> [RecommendedApp]? {
+        guard let data = try? Data(contentsOf: paths.data) else { return nil }
+        return RecommendedAppsConfigValidation.decode(data).apps
+    }
+
+    private func rememberRecommendedApps(_ apps: [RecommendedApp], at date: Date) {
+        recommendedAppsCache = (apps, date)
+        recommendedAppsFailureAt = nil
+    }
+
+    private func rememberFailedRecommendedApps(_ apps: [RecommendedApp], at date: Date) {
+        recommendedAppsCache = (apps, date)
+    }
+
+    private func storeRecommendedApps(data: Data,
+                                      apps: [RecommendedApp],
+                                      url: String,
+                                      etag: String?,
+                                      paths: (data: URL, meta: URL),
+                                      now: Date) {
+        do {
+            try FileManager.default.createDirectory(at: paths.data.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try data.write(to: paths.data, options: .atomic)
+            writeMeta(paths.meta, meta: CacheMeta(url: url, etag: etag, fetchedAt: now, notFound: false))
+        } catch {
+            // Recommended app cache is best-effort; successful fetches still apply in memory.
+        }
+        rememberRecommendedApps(apps, at: now)
     }
 
     private func appNameCachePaths() -> (data: URL, meta: URL) {

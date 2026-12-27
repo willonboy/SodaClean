@@ -37,9 +37,20 @@ func TestExtractEmbeddedCLIUsesLocalAppDataAndCaches(t *testing.T) {
 	if !bytes.Equal(data, embeddedCLI) {
 		t.Fatal("extracted CLI differs from embedded bytes")
 	}
+	corrupted := bytes.Repeat([]byte{0}, len(embeddedCLI))
+	if err := os.WriteFile(first, corrupted, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	second, err := sys.extractEmbeddedCLI()
 	if err != nil || second != first {
 		t.Fatalf("expected cached extraction path %s, got %s (%v)", first, second, err)
+	}
+	data, err = os.ReadFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, embeddedCLI) {
+		t.Fatal("same-size corrupted cache was not replaced with embedded bytes")
 	}
 }
 

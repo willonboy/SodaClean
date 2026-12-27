@@ -14,6 +14,9 @@ struct AdvancedToolsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !viewModel.recommendedApps.isEmpty {
+                    recommendedAppsSection
+                }
                 deletionStatsSection
                 connectionSection
                 ServerStatusSection(server: viewModel.commandServer)
@@ -42,6 +45,16 @@ struct AdvancedToolsView: View {
     }
 
     // MARK: - Sections
+
+    private var recommendedAppsSection: some View {
+        Section {
+            ForEach(viewModel.recommendedApps) { app in
+                RecommendedAppRow(app: app)
+            }
+        } header: {
+            Text(L10n.text("更多App"))
+        }
+    }
 
     private var connectionSection: some View {
         Section(L10n.text("设备与连接")) {
@@ -121,6 +134,66 @@ struct AdvancedToolsView: View {
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
         }
+    }
+}
+
+private struct RecommendedAppRow: View {
+    let app: RecommendedApp
+
+    var body: some View {
+        Link(destination: app.storeURL) {
+            HStack(spacing: 12) {
+                icon
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(app.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !app.description.isEmpty {
+                        Text(app.description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right.square")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let url = app.iconURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    placeholder
+                }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            placeholder
+        }
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.accentColor.opacity(0.15))
+            .frame(width: 44, height: 44)
+            .overlay {
+                Text(String(app.name.prefix(1)))
+                    .font(.headline)
+                    .foregroundStyle(Color.accentColor)
+            }
     }
 }
 

@@ -2105,6 +2105,15 @@ final class MacCleanerModel: ObservableObject {
                 guard localURL.standardizedFileURL.path.hasPrefix(payloadPrefix) else {
                     throw MacBackupError.invalidPath(file.relativePath)
                 }
+                let backupPath = backup.url.standardizedFileURL.resolvingSymlinksInPath().path
+                let payloadRootPath = backup.payloadURL.standardizedFileURL.resolvingSymlinksInPath().path
+                guard payloadRootPath == backupPath + "/payload" else {
+                    throw MacBackupError.invalidPath(file.relativePath)
+                }
+                let resolvedFilePath = localURL.standardizedFileURL.resolvingSymlinksInPath().path
+                guard resolvedFilePath.hasPrefix(payloadRootPath + "/") else {
+                    throw MacBackupError.invalidPath(file.relativePath)
+                }
                 let progressPrefix = L10n.format("正在恢复 %@：%ld/%ld 个文件", manifest.relativePath, index + 1, manifest.files.count)
                 let progress = L10n.format("%@（%@/%@）", progressPrefix, BridgeProtocol.formatBytes(restoredBytes), BridgeProtocol.formatBytes(manifest.totalBytes))
                 lastResultText = progress

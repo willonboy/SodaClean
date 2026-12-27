@@ -66,7 +66,7 @@ func (s *platformSystem) extractEmbeddedCLI() (string, error) {
 	}
 	dir := filepath.Join(base, "bin")
 	target := filepath.Join(dir, name)
-	if fi, err := os.Stat(target); err == nil && !fi.IsDir() && fi.Size() == int64(len(embeddedCLI)) {
+	if fileMatchesContents(target, embeddedCLI) {
 		return target, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -87,11 +87,21 @@ func (s *platformSystem) extractEmbeddedCLI() (string, error) {
 		return "", err
 	}
 	if err := os.Rename(tmpName, target); err != nil {
-		os.Remove(tmpName)
-		if fileIsExecutable(target) {
+		if fileMatchesContents(target, embeddedCLI) {
+			os.Remove(tmpName)
 			return target, nil
 		}
-		return "", err
+		if removeErr := os.Remove(target); removeErr != nil && !os.IsNotExist(removeErr) {
+			os.Remove(tmpName)
+			return "", err
+		}
+		if replaceErr := os.Rename(tmpName, target); replaceErr != nil {
+			os.Remove(tmpName)
+			if fileMatchesContents(target, embeddedCLI) {
+				return target, nil
+			}
+			return "", replaceErr
+		}
 	}
 	cleanupOldCLI(dir, filepath.Base(target))
 	return target, nil

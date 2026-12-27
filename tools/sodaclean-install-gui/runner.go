@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 )
@@ -44,4 +46,18 @@ func (execRunner) Run(ctx context.Context, executable string, args ...string) CL
 func fileIsExecutable(path string) bool {
 	fi, err := os.Stat(path)
 	return err == nil && !fi.IsDir()
+}
+
+func fileMatchesContents(path string, expected []byte) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(expected)) {
+		return false
+	}
+	contents, err := io.ReadAll(io.LimitReader(file, int64(len(expected))+1))
+	return err == nil && bytes.Equal(contents, expected)
 }

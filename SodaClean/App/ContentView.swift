@@ -15,6 +15,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             AppListHomeView(viewModel: viewModel) {
+                viewModel.markRecommendedAppsViewed()
                 showAdvancedTools = true
             }
             .navigationDestination(for: InstalledContainer.self) { container in
@@ -90,6 +91,14 @@ struct AppListHomeView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: onOpenAdvanced) {
                     Image(systemName: "ellipsis.circle")
+                        .overlay(alignment: .topTrailing) {
+                            if viewModel.showsRecommendedAppsBadge {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 8, height: 8)
+                                    .offset(x: 2, y: -2)
+                            }
+                        }
                 }
                 .accessibilityLabel(L10n.text("更多工具"))
             }

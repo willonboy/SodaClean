@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -196,6 +198,31 @@ func TestLoginScriptContainsOnlyCLIAndEmail(t *testing.T) {
 	}
 	if quoted != `"100%%@example.com"` {
 		t.Fatalf("percent must be escaped, got %s", quoted)
+	}
+}
+
+func TestEmbeddedCLICacheValidationRejectsSameSizeCorruption(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "embedded-cli")
+	expected := []byte("embedded cli payload")
+	if err := os.WriteFile(path, expected, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !fileMatchesContents(path, expected) {
+		t.Fatal("expected identical embedded bytes to be accepted")
+	}
+	corrupted := append([]byte(nil), expected...)
+	corrupted[0] ^= 0xff
+	if err := os.WriteFile(path, corrupted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if fileMatchesContents(path, expected) {
+		t.Fatal("same-size corrupted cache must not be accepted")
+	}
+	if err := os.Truncate(path, int64(len(expected)+1)); err != nil {
+		t.Fatal(err)
+	}
+	if fileMatchesContents(path, expected) {
+		t.Fatal("cache with a different size must not be accepted")
 	}
 }
 

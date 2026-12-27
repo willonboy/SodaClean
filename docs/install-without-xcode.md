@@ -220,7 +220,7 @@
 
 测试或高级使用可通过环境变量覆盖：`SODACLEAN_INSTALL_HOME`（CLI 数据根目录）、`SODACLEAN_CIDER_PATH`（指定已有 `cider` 路径）、`SODACLEAN_INSTALL_IPA_URL`（默认 IPA 下载地址）、`SODACLEAN_INSTALL_CLI`（图形界面开发时指定外部 CLI，优先级高于内嵌 CLI）。CLI 的 HTTP 下载遵循系统代理环境变量（如 `HTTPS_PROXY`）。
 
-从旧版 `ztappclean-install` 升级时，CLI 会自动把已有的 `ztappclean-install` 数据根目录迁移到 `sodaclean-install`，已下载的 `cider` 与安装记录会继续保留。`state.json` 按 UDID 保存每台设备的记录；首次写入时会把旧版单条记录格式自动迁移为按设备存储。
+`state.json` 按 UDID 保存每台设备的记录；首次写入时会把旧版单条记录格式自动迁移为按设备存储。
 
 ### 6.2 子命令
 
